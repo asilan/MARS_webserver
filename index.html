@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <title>Integrated Robot Navigation & Path Planning</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
+    <meta charset="utf-8">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    
+    <!-- External Libraries -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/geotiff"></script>
+    <script src="./js/geotiff-geokeys-to-proj4.js"></script>
+    <script src="./js/proj4.js"></script>
+    
+    <!-- Styles -->
+    <link href="./css/styles.css" rel="stylesheet">
+    
+    <!-- Internationalization -->
+    <!-- <script src="../path_schedule/locales/i18n.js"></script> -->
+    
+    <script>
+        window.gm_authFailure = function() {
+            console.error('Google Maps API load failed');
+            alert('Google Maps API load failed, please check the network connection');
+        };
+    </script>
+</head>
+
+<body>
+    <div class="header">
+        <h1><i class="fas fa-robot"></i>Integrated Robot Navigation & Path Planning</h1>
+        <div class="header-controls">
+            <button class="btn btn-sm btn-outline" onclick="togglePathPlanningPanel()" title="Toggle Path Planning Panel">
+                <i class="fas fa-route" id="pathPlanningToggleIcon"></i>
+            </button>
+            <button class="btn btn-sm btn-outline" onclick="expandAllSections()" title="Expand All Sections">
+                <i class="fas fa-expand-arrows-alt"></i>
+            </button>
+            <button class="btn btn-sm btn-outline" onclick="collapseAllSections()" title="Collapse All Sections">
+                <i class="fas fa-compress-arrows-alt"></i>
+            </button>
+        </div>
+    </div>
+    
+    <div class="app-container">
+        <!-- Left Sidebar: Robot Control -->
+        <div class="left-sidebar scrollbar-custom" id="leftSidebar">
+            <div class="control-section collapsible" data-section="connection">
+                <h3 class="section-header" onclick="toggleSection('connection')">
+                    <i class="fas fa-robot"></i>Connection Settings
+                    <i class="fas fa-chevron-down toggle-icon"></i>
+                </h3>
+                <div class="section-content">
+                    <div class="connection-status">
+                        <span class="status-indicator status-disconnected" id="statusIndicator"></span>
+                        <span id="connectionText">Disconnected</span>
+                    </div>
+                    <div class="input-group">
+                        <label for="robotAddress">ROS Address</label>
+                        <input type="text" name="address" id="robotAddress" list="ips" placeholder="Enter IP address" autocomplete="off">
+                        <datalist id="ips">
+                            <option value="127.0.0.1">Localhost</option>
+                            <option value="192.168.1.100">LAN Address</option>
+                        </datalist>
+                    </div>
+                    <div class="btn-group">
+                        <button type="button" class="btn btn-primary" id="connectButton" onclick="connectRobot();">
+                            <i class="fas fa-plug"></i>Connect
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="control-section collapsible" data-section="goals">
+                <h3 class="section-header" onclick="toggleSection('goals')">
+                    <i class="fas fa-map-marker-alt"></i>Navigation Goals
+                    <i class="fas fa-chevron-down toggle-icon"></i>
+                </h3>
+                <div class="section-content">
+                    <div class="btn-group">
+                        <button type="button" class="btn btn-success" onclick="addGoal();">
+                            <i class="fas fa-plus"></i>Add Goal
+                        </button>
+                        <button type="button" class="btn btn-danger" onclick="deleteGoals();">
+                            <i class="fas fa-trash"></i>Delete Goals
+                        </button>
+                        <button type="button" class="btn btn-danger" onclick="clearGoals();">
+                            <i class="fas fa-trash-can"></i>Clear Goals
+                        </button>
+                    </div>
+                    <div class="btn-group">
+                        <button type="button" class="btn btn-warning" onclick="moveUp();">
+                            <i class="fas fa-arrow-up"></i>Move Up
+                        </button>
+                        <button type="button" class="btn btn-warning" onclick="moveDown();">
+                            <i class="fas fa-arrow-down"></i>Move Down
+                        </button>
+                    </div>
+                    <div class="btn-group">
+                        <button type="button" class="btn btn-primary" onclick="loadGoal();">
+                            <i class="fas fa-folder-open"></i>Load Mission
+                        </button>
+                        <button id="downloadMission" onclick="downloadMission()" class="btn btn-primary">
+                            <i class="fas fa-download"></i>Download Mission
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="control-section collapsible" data-section="navigation">
+                <h3 class="section-header" onclick="toggleSection('navigation')">
+                    <i class="fas fa-play"></i>Navigation Control
+                    <i class="fas fa-chevron-down toggle-icon"></i>
+                </h3>
+                <div class="section-content">
+                    <div class="btn-group">
+                        <button type="button" class="btn btn-success" id="startStopNavigation" onclick="startStopNavigation();">
+                            <i class="fas fa-play"></i>Start Navigation
+                        </button>
+                        <button type="button" class="btn btn-warning" id="pauseResumeNavigation" onclick="pauseResumeNavigation();">
+                            <i class="fas fa-pause"></i>Pause Navigation
+                        </button>
+                    </div>
+                    
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <div class="stat-value" id="goalCount">0</div>
+                            <div class="stat-label">Goals Count</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-value" id="currentGoal">-</div>
+                            <div class="stat-label">Current Goal</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center: Map -->
+        <div class="main-content">
+            <div class="map-container" id="mapContainer">
+                <div id="map"></div>
+                <div class="map-zoom-controls">
+                    <button class="zoom-btn" onclick="zoomIn()">
+                        <i class="fas fa-plus"></i>
+                    </button>
+                    <button class="zoom-btn" onclick="zoomOut()">
+                        <i class="fas fa-minus"></i>
+                    </button>
+                    <button class="zoom-btn" onclick="centerOnRobot()">
+                        <i class="fas fa-crosshairs"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Sidebar: Path Planning -->
+        <div class="right-sidebar scrollbar-custom" id="rightSidebar">
+            <div class="control-section collapsible" data-section="drawing">
+                <h3 class="section-header" onclick="toggleSection('drawing')">
+                    <i class="fas fa-draw-polygon"></i>Field Settings
+                    <i class="fas fa-chevron-down toggle-icon"></i>
+                </h3>
+                <div class="section-content">
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="drawBorderCheckbox" onclick="drawBorderCheck()" />
+                        <label for="drawBorderCheckbox">Draw Field Border</label>
+                    </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="drawFirstRowCheckbox" onclick="drawFirstRowCheck()" />
+                        <label for="drawFirstRowCheckbox">Draw First Row</label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="control-section collapsible" data-section="parameters">
+                <h3 class="section-header" onclick="toggleSection('parameters')">
+                    <i class="fas fa-route"></i>Path Parameters
+                    <i class="fas fa-chevron-down toggle-icon"></i>
+                </h3>
+                <div class="section-content">
+                    <div class="input-group">
+                        <label for="rowNum">Number of Rows</label>
+                        <input type="number" id="rowNum" value="10" min="1" step="1" oninput="this.value = Math.round(this.value);"/>
+                    </div>
+                    
+                    <div class="input-group">
+                        <label for="rowDist">Distance Between Rows (m)</label>
+                        <input type="number" id="rowDist" value="1"/>
+                    </div>
+                    
+                    <div class="input-group">
+                        <label for="eastingOffset">Easting Offset (m)</label>
+                        <input type="number" id="eastingOffset" value="0" step="0.1"/>
+                    </div>
+                    
+                    <div class="input-group">
+                        <label for="northingOffset">Northing Offset (m)</label>
+                        <input type="number" id="northingOffset" value="0" step="0.1"/>
+                    </div>
+                    
+                    <div class="input-group">
+                        <label for="speed">Speed (m/s)</label>
+                        <input type="number" id="speed" value="0.5" min="0" max="2" step="0.1"/>
+                    </div>
+                </div>
+            </div>
+
+            <div class="control-section collapsible" data-section="image">
+                <h3 class="section-header" onclick="toggleSection('image')">
+                    <i class="fas fa-road"></i>Path Operations
+                    <i class="fas fa-chevron-down toggle-icon"></i>
+                </h3>
+                <div class="section-content">
+                    <div class="input-group">
+                        <label for="file">Select Geographic Image</label>
+                        <input type="file" id="file" accept="image/tiff" onchange="onFileInputChange()">
+                    </div>
+                    <div class="btn-group">
+                        <button id="overlayImage" onclick="overlayImage()" class="btn btn-primary">
+                            <i class="fas fa-layer-group"></i>Overlay Map
+                        </button>
+                        <button id="generatePathButton" onclick="generatePath()" class="btn btn-success">
+                            <i class="fas fa-magic"></i>Generate Path
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Overlays and Popups -->
+    <div id="overlay" class="overlay"></div>
+    <div id="waypointPopup" class="popup">
+        <h3>Waypoint Parameters</h3>
+        <div class="popup-content">
+            <label for="latitude">Latitude (degrees)</label>
+            <input type="number" id="latitude" step="0.000001"/>
+            
+            <label for="longitude">Longitude (degrees)</label>
+            <input type="number" id="longitude" step="0.000001"/>
+            
+            <label for="altitude">Altitude (m)</label>
+            <input type="number" id="altitude" step="0.1"/>
+            
+            <label for="velocity">Velocity (m/s)</label>
+            <input type="number" id="velocity" step="0.1"/>
+            
+            <label for="heading">Heading (rad)</label>
+            <input type="number" id="heading" step="0.01"/>
+            
+            <label for="yawTolerance">Yaw Tolerance (rad)</label>
+            <input type="number" id="yawTolerance" step="0.01"/>
+            
+            <label for="xyTolerance">XY Position Tolerance (m)</label>
+            <input type="number" id="xyTolerance" step="0.1"/>
+        </div>
+        <div class="popup-buttons">
+            <button onclick="closeWaypointPopup()" class="btn btn-secondary">Cancel</button>
+            <button onclick="saveWaypointData()" class="btn btn-primary">Save</button>
+        </div>
+    </div>
+
+    <div id="notification" class="notification"></div>
+
+    <!-- External Libraries -->
+    <script src="./js/roslib.min.js"></script>
+
+    <!-- Google Maps API -->
+    <script
+        src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDZooX76OHo4MfvyJXDjH3Cwcx7V5jKtqo&loading=async&callback=initMap&v=weekly&libraries=places,drawing,geometry,marker"
+        defer></script>
+    
+    <!-- Application Scripts -->
+    <script src="./js/script.js"></script>
+
+</body>
+
+</html>
