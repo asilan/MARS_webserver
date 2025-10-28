@@ -55,6 +55,7 @@ var touchTimeout = null;
 // DOM element references
 let tableRef;
 let startStopNavigationRef;
+let addWaypointRef;
 let pauseResumeNavigationRef;
 let statusIndicator;
 let connectionText;
@@ -195,6 +196,7 @@ function initializeElements() {
     tableRef = document.getElementById("goal_table");
     startStopNavigationRef = document.getElementById("startStopNavigation");
     pauseResumeNavigationRef = document.getElementById("pauseResumeNavigation");
+    addWaypointRef = document.getElementById("addWaypoint");
     statusIndicator = document.getElementById("statusIndicator");
     connectionText = document.getElementById("connectionText");
     goalCount = document.getElementById("goalCount");
@@ -203,6 +205,7 @@ function initializeElements() {
     // Initialize button states
     if (pauseResumeNavigationRef) pauseResumeNavigationRef.disabled = true;
     if (startStopNavigationRef) startStopNavigationRef.disabled = true;
+    if (addWaypointRef) addWaypointRef.disabled = true;
 }
 
 // ==================== MAP INITIALIZATION ====================
@@ -492,6 +495,30 @@ function clear() {
         markerLabel = 1;
     }
 }
+
+function latLonToZoneNumber(longitude, latitude) {
+    if (56 <= latitude && latitude < 64 && 3 <= longitude && longitude < 12) return 32;
+  
+    if (72 <= latitude && latitude <= 84 && longitude >= 0) {
+      if (longitude <  9) return 31;
+      if (longitude < 21) return 33;
+      if (longitude < 33) return 35;
+      if (longitude < 42) return 37;
+    }
+  
+    return Math.floor((longitude + 180) / 6) + 1;
+}
+
+function latLonToProj(longitude, latitude)
+{
+    zone_number = latLonToZoneNumber(longitude, latitude);
+    if (latitude > 0)
+        return `EPSG:${32600+zone_number}`;
+    else
+        return `EPSG:${32700+zone_number}`;
+    
+}
+
 function generatePath() {
 
 
@@ -503,25 +530,16 @@ function generatePath() {
         }
     
         clear();
-        var path = fieldBorder.getPath();
-        var vertices = path.getArray();
-        var bordPolygonUTM = [];
-        
-        // Define projections using proj4
-        var wgs84 = proj4.defs('EPSG:4326'); // WGS84 lat/lng
-        var utm = proj4.defs('EPSG:3857'); // Web Mercator (Google Maps projection)
-        
-        for (let i = 0; i < vertices.length; i++) {
-            // Convert lat/lng to meters using proj4
-            let point = proj4(wgs84, utm, [vertices[i].lng(), vertices[i].lat()]);
-            var utm_x = point[0]; // Easting
-            var utm_y = point[1]; // Northing
-            bordPolygonUTM.push([utm_x, utm_y]);
-        }
-        
+
+
         var ABLineUTM = [];
         path = ABLine.getPath();
         vertices = path.getArray();
+        
+        // Define projections using proj4
+        var wgs84 = proj4.defs('EPSG:4326'); //  Web Mercator (Google Maps projection)
+        var utm = proj4.defs(latLonToProj(vertices[0].lng(), vertices[0].lat())); // UTM
+
 
         // Convert AB line start point
         let point = proj4(wgs84, utm, [vertices[0].lng(), vertices[0].lat()]);
@@ -534,6 +552,21 @@ function generatePath() {
         var utm_x2 = point[0];
         var utm_y2 = point[1];
         ABLineUTM.push([utm_x2, utm_y2]);
+        
+
+        var path = fieldBorder.getPath();
+        var vertices = path.getArray();
+        var bordPolygonUTM = [];
+
+        for (let i = 0; i < vertices.length; i++) {
+            // Convert lat/lng to meters using proj4
+            let point = proj4(wgs84, utm, [vertices[i].lng(), vertices[i].lat()]);
+            var utm_x = point[0]; // Easting
+            var utm_y = point[1]; // Northing
+            bordPolygonUTM.push([utm_x, utm_y]);
+        }
+        
+        
 
         let theta = Math.atan2(ABLineUTM[1][1] - ABLineUTM[0][1], ABLineUTM[1][0] - ABLineUTM[0][0]);
         let A = angle2matrix(theta);
@@ -1134,23 +1167,6 @@ function createCustomMarker(fillColor, strokeColor) {
     };
 }
 
-// Create numbered marker icon
-function createNumberedMarker(number, fillColor, strokeColor) {
-    if (typeof google === 'undefined' || !google.maps) {
-        return null;
-    }
-    
-    return {
-        path: google.maps.SymbolPath.CIRCLE,
-        fillColor: fillColor,
-        fillOpacity: 0.9,
-        strokeColor: strokeColor,
-        strokeWeight: 2,
-        scale: 10,
-        labelOrigin: new google.maps.Point(0, 0)
-    };
-}
-
 // Touch-optimized functions
 function addGoal() {
     if (!ros) {
@@ -1528,6 +1544,7 @@ function connectRobot() {
 
             ros.on('error', function (error) {
                 if (startStopNavigationRef) startStopNavigationRef.disabled = true;
+                if (addWaypointRef) addWaypointRef.disabled = true;
                 updateConnectionStatus(false);
                 showNotification('Connection failed: ' + error, 'error');
                 console.log(error);
@@ -1536,6 +1553,7 @@ function connectRobot() {
             ros.on('connection', function () {
                 console.log('Connection made!');
                 if (startStopNavigationRef) startStopNavigationRef.disabled = false;
+                if (addWaypointRef) addWaypointRef.disabled = false;
                 updateConnectionStatus(true);
                 
                 odometryListener = new ROSLIB.Topic({
@@ -1600,6 +1618,7 @@ function connectRobot() {
                 console.log('Connection closed.');
                 document.getElementById('connectButton').innerHTML = '<i class="fas fa-plug"></i>Connect';
                 if (startStopNavigationRef) startStopNavigationRef.disabled = true;
+                if (addWaypointRef) addWaypointRef.disalbe = true;
                 updateConnectionStatus(false);
             });
         } else {
@@ -1635,7 +1654,7 @@ function startStopNavigation() {
         resetMarkers()
         iGoal = 0;
         goal = constructGoal(start, goals[iGoal]);
-        markers[iGoal].setIcon(createNumberedMarker(iGoal + 1, '#28a745', '#ffffff'))
+        markers[iGoal].content = createMarkerContent(iGoal + 1, '#28a745', 30);
         iGoal++;
         goal.on('result', goalResult);
         goal.send();
@@ -1657,19 +1676,19 @@ function startStopNavigation() {
 
 function resetMarkers() {
     markers.forEach((element, index) => {
-        element.setIcon(createNumberedMarker(index + 1, '#dc3545', '#ffffff'));
+        element.content = createMarkerContent(index + 1, '#007bff', 30);
     });
 }
 
 function goalResult(result) {
     if (goal.status.status == 3) {
         if (iGoal < goals.length) {
-            markers[iGoal-1].setIcon(createNumberedMarker(iGoal, '#6c757d', '#ffffff'));
+            markers[iGoal-1].content = createMarkerContent(markers[iGoal-1].zIndex+1, '#007bff', 30);
             start = goals[iGoal - 1];
             goal = constructGoal(start, goals[iGoal]);
             goal.on('result', goalResult);
             goal.send();
-            markers[iGoal].setIcon(createNumberedMarker(iGoal + 1, '#28a745', '#ffffff'))
+            markers[iGoal].content = createMarkerContent(markers[iGoal].zIndex+1, '#28a745', 30);
             iGoal++;
             showNotification(`Goal ${iGoal-1} reached, navigating to goal ${iGoal}`, 'info');
             updateStats();
